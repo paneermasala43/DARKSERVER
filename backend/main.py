@@ -33,26 +33,65 @@ def ig_reels(req: IGReq):
 def audio_extract(req: AudioReq):
     fn = f"{uuid.uuid4().hex[:10]}"
     out = AUDIO / f"{fn}.mp3"
+    last_err = "yt-dlp failed"
+
+    cookies_path = None
+    tmp_cookies = Path(f"/tmp/cookies_{fn}.txt")
+
     try:
-       cmd = [
-    "yt-dlp",
-    "-x", "--audio-format", "mp3", "--audio-quality", "5",
-    "--no-playlist",
-    "--force-ipv4",
-    "--remote-components", "ejs:github",
-    "--extractor-args", f"youtube:player_client={client}",
-    "--user-agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
-    "-o", str(out),
-    req.url
-]
-        r = subprocess.run(cmd, capture_output=True, text=True, timeout=300)
-        if r.returncode != 0:
-            err = (r.stderr or r.stdout or "yt-dlp failed")[-600:]
-            raise RuntimeError(err)
+        # 1) Secret file (/etc/secrets/cookies.txt) ya env var se writable /tmp me copy karo
+        secret_cookies = Path("/etc/secrets/cookies.txt")
+        env_cookies = os.getenv("YT_DLP_COOKIES", "").strip().strip('"').strip("'")
+
+        if secret_cookies.exists():
+            tmp_cookies.write_text(secret_cookies.read_text(encoding="utf-8", errors="ignore"), encoding="utf-8")
+            cookies_path = str(tmp_cookies)
+        elif env_cookies:
+            tmp_cookies.write_text(env_cookies, encoding="utf-8")
+            cookies_path = str(tmp_cookies)
+
+        clients = [
+            "android",
+            "ios",
+            "android_vr,tv",
+            "web_safari,web_embedded",
+            "mweb",
+        ]
+
+        for client in clients:
+            for f in AUDIO.glob(f"{fn}*"):
+                f.unlink(missing_ok=True)
+
+            cmd = [
+                "yt-dlp",
+                "-x", "--audio-format", "mp3", "--audio-quality", "5",
+                "--no-playlist",
+                "--force-ipv4",
+                "--remote-components", "ejs:github",
+                "--extractor-args", f"youtube:player_client={client}",
+                "--user-agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+                "-o", str(out),
+                req.url
+            ]
+
+            if cookies_path and os.path.exists(cookies_path):
+                cmd.extend(["--cookies", cookies_path])
+
+            proxy = os.getenv("PROXY_URL", "").strip()
+            if proxy:
+                cmd.extend(["--proxy", proxy])
+
+            r = subprocess.run(cmd, capture_output=True, text=True, timeout=120)
+            if r.returncode == 0 and (out.exists() or list(AUDIO.glob(f"{fn}*"))):
+                break
+            last_err = (r.stderr or r.stdout or last_err)[-700:]
+        else:
+            raise RuntimeError(last_err)
 
         if not out.exists():
             found = list(AUDIO.glob(f"{fn}*"))
-            if not found: raise RuntimeError("No file produced")
+            if not found:
+                raise RuntimeError(last_err)
             out = found[0]
 
         jid = db.add_job("audio", req.url, req.title)
@@ -60,6 +99,12 @@ def audio_extract(req: AudioReq):
         return {"ok": True, "job_id": jid, "audio_path": str(out), "filename": out.name, "title": req.title}
     except Exception as e:
         raise HTTPException(500, str(e))
+    finally:
+        try:
+            if tmp_cookies.exists():
+                tmp_cookies.unlink(missing_ok=True)
+        except Exception:
+            pass
 
 @app.post("/api/video/make")
 def make_video(job_id: str, text: str = "DARKSERVER"):
