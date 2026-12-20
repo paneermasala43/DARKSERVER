@@ -34,6 +34,7 @@ input{background:rgba(255,255,255,0.06);border:1px solid rgba(255,255,255,0.1);c
     <div class="tab" data-tab="queue">📋 Queue</div>
     <div class="tab" data-tab="settings">⚙️ Settings</div>
   </div>
+
   <div id="tab-calendar" class="tab-panel">
     <div class="glass rounded-xl p-6 mb-4">
       <label class="text-sm text-slate-400 block mb-2">Instagram Username</label>
@@ -42,23 +43,38 @@ input{background:rgba(255,255,255,0.06);border:1px solid rgba(255,255,255,0.1);c
     </div>
     <div class="glass rounded-xl p-6"><div id="calendar" class="grid grid-cols-7 gap-2 text-sm"></div><div id="reelList" class="mt-6 space-y-3"></div></div>
   </div>
+
   <div id="tab-audio" class="tab-panel hidden">
-    <div class="glass rounded-xl p-6">
-      <label class="text-sm text-slate-400 block mb-2">YouTube / Instagram URL</label>
-      <input id="audioUrl" placeholder="https://youtube.com/..."/>
-      <input id="audioTitle" class="mt-3" placeholder="Video title"/>
-      <button class="btn text-white px-6 py-3 rounded-lg mt-4 w-full" onclick="extractAudio()">🎵 Extract MP3 & Create Video</button>
-      <p id="audioStatus" class="text-xs mt-2 text-slate-500"></p>
+    <div class="glass rounded-xl p-6 space-y-5">
+      <div>
+        <label class="text-sm text-slate-400 block mb-2">🎵 Upload MP3 / M4A / WAV / MP4 (100% works)</label>
+        <input type="file" id="audioFile" accept=".mp3,.m4a,.wav,.mp4,.aac,.ogg,.webm,.mkv,audio/*,video/*"/>
+      </div>
+      <div>
+        <label class="text-sm text-slate-400 block mb-2">Video Title</label>
+        <input id="audioTitle" placeholder="Video title"/>
+      </div>
+      <button class="btn text-white px-6 py-3 rounded-lg w-full" onclick="uploadAudio()">⬆ Upload & Create Video</button>
+
+      <div class="border-t border-white/10 pt-4">
+        <label class="text-sm text-slate-400 block mb-2">Or YouTube / Instagram URL (IG best, YT may block on cloud)</label>
+        <input id="audioUrl" placeholder="https://instagram.com/reel/..."/>
+        <button class="btn text-white px-6 py-2 rounded-lg w-full mt-3" onclick="extractAudio()">🔗 Extract from URL & Create Video</button>
+      </div>
+
+      <p id="audioStatus" class="text-xs text-slate-500"></p>
     </div>
   </div>
+
   <div id="tab-queue" class="tab-panel hidden">
     <div class="glass rounded-xl p-6"><button class="btn text-white px-4 py-2 rounded-lg text-sm mb-4" onclick="refreshQueue()">↻ Refresh</button><div id="queueList" class="space-y-2"></div></div>
   </div>
+
   <div id="tab-settings" class="tab-panel hidden">
     <div class="glass rounded-xl p-6 space-y-4">
       <div>
         <label class="text-sm text-slate-400 block mb-2">Backend API URL</label>
-        <div class="flex gap-3"><input id="apiInput" placeholder="https://darkserver-api.onrender.com"/><button class="btn text-white px-6 rounded-lg" onclick="saveApi()">Save</button></div>
+        <div class="flex gap-3"><input id="apiInput" placeholder="https://darkserver-api-b0e0.onrender.com"/><button class="btn text-white px-6 rounded-lg" onclick="saveApi()">Save</button></div>
       </div>
       <div>
         <label class="text-sm text-slate-400 block mb-2">Daily Limit (1–50)</label>
@@ -70,17 +86,60 @@ input{background:rgba(255,255,255,0.06);border:1px solid rgba(255,255,255,0.1);c
 </div>
 </div>
 <script>
-let API = localStorage.getItem('ds_api') || 'https://darkserver-api.onrender.com';
+let API = localStorage.getItem('ds_api') || 'https://darkserver-api-b0e0.onrender.com';
 let reels = [];
 document.getElementById('apiInput').value = API;
 document.querySelectorAll('.tab').forEach(t=>{t.onclick=()=>{document.querySelectorAll('.tab').forEach(x=>x.classList.remove('active'));t.classList.add('active');document.querySelectorAll('.tab-panel').forEach(p=>p.classList.add('hidden'));document.getElementById('tab-'+t.dataset.tab).classList.remove('hidden');}});
+
 async function api(path,opts={}){const r=await fetch(API+path,{headers:{'Content-Type':'application/json'},...opts});const d=await r.json().catch(()=>({detail:r.statusText}));if(!r.ok)throw new Error(d.detail||'Error');return d;}
 async function refreshHealth(){try{const d=await api('/api/health');todayCount.textContent=d.today;dailyLimit.textContent=d.limit;}catch(e){}}
 async function loadReels(){const u=igUser.value.trim();if(!u)return;igStatus.textContent='Loading... (30-60s)';try{const d=await api('/api/ig/reels',{method:'POST',body:JSON.stringify({username:u})});reels=d.reels;igStatus.textContent=reels.length+' reels mila';renderCalendar();}catch(e){igStatus.textContent='Error: '+e.message;}}
 function renderCalendar(){const c=calendar;c.innerHTML='';const by={};reels.forEach(r=>{const d=r.date.split('T')[0];(by[d]=by[d]||[]).push(r);});Object.keys(by).sort().reverse().forEach(d=>{const el=document.createElement('div');el.className='cal-day has';el.innerHTML=`<div class="text-xs text-cyan-400">${d}</div><div class="text-lg font-bold">${by[d].length}</div>`;el.onclick=()=>showReels(d);c.appendChild(el);});}
 function showReels(d){reelList.innerHTML=`<h3 class="text-sm text-cyan-400 mb-2">${d}</h3>`;reels.filter(r=>r.date.startsWith(d)).forEach(r=>{const el=document.createElement('div');el.className='glass rounded-lg p-4 flex items-center gap-3';el.innerHTML=`<img src="${r.thumbnail}" class="w-16 h-16 object-cover rounded"/><div class="flex-1"><div class="text-sm">${r.caption||'(no caption)'}</div><div class="text-xs text-slate-500">${r.views} views</div></div><button class="btn text-white px-3 py-2 rounded text-xs" onclick="sendToAudio('${r.url}','${(r.caption||'Reel').replace(/'/g,'')}')">→ Audio</button>`;reelList.appendChild(el);});}
 function sendToAudio(u,t){document.querySelector('[data-tab="audio"]').click();audioUrl.value=u;audioTitle.value=t;}
-async function extractAudio(){const u=audioUrl.value.trim(),t=audioTitle.value.trim()||'video';if(!u)return;audioStatus.textContent='Extracting audio... (30-90s)';try{const d=await api('/api/audio/extract',{method:'POST',body:JSON.stringify({url:u,title:t})});audioStatus.textContent='Making video... (60-180s)';const v=await api(`/api/video/make?job_id=${d.job_id}&text=${encodeURIComponent(t)}`,{method:'POST'});audioStatus.innerHTML=`✅ Done! <a href="${API}/api/video/${d.job_id}" target="_blank" class="text-cyan-400 underline">Download MP4</a>`;refreshHealth();}catch(e){audioStatus.textContent='❌ '+e.message;}}
+
+async function uploadAudio(){
+  const f = audioFile.files[0];
+  if(!f){ audioStatus.textContent='Pehle koi file select karo'; return; }
+  const title = audioTitle.value.trim() || f.name.replace(/\.[^.]+$/,'');
+  const fd = new FormData();
+  fd.append('file', f);
+  fd.append('title', title);
+  audioStatus.textContent = 'Uploading & converting... (10-30s)';
+  try {
+    const r = await fetch(API + '/api/audio/upload', { method:'POST', body: fd });
+    const d = await r.json().catch(()=>({detail:r.statusText}));
+    if(!r.ok) throw new Error(d.detail || 'Upload failed');
+    audioStatus.textContent = '✅ Audio ready. Video ban raha hai... (30-120s)';
+    await makeVideo(d.job_id, title);
+  } catch(e){
+    audioStatus.textContent = '❌ ' + e.message;
+  }
+}
+
+async function extractAudio(){
+  const u=audioUrl.value.trim(), t=audioTitle.value.trim()||'video';
+  if(!u) return;
+  audioStatus.textContent='Extracting audio... (30-90s)';
+  try{
+    const d=await api('/api/audio/extract',{method:'POST',body:JSON.stringify({url:u,title:t})});
+    audioStatus.textContent='Video ban raha hai... (30-120s)';
+    await makeVideo(d.job_id, t);
+  }catch(e){
+    audioStatus.textContent='❌ '+e.message;
+  }
+}
+
+async function makeVideo(jobId, text){
+  try{
+    await api(`/api/video/make?job_id=${jobId}&text=${encodeURIComponent(text)}`,{method:'POST'});
+    audioStatus.innerHTML=`✅ Done! <a href="${API}/api/video/${jobId}" target="_blank" class="text-cyan-400 underline font-semibold">Download MP4</a>`;
+    refreshHealth();
+  }catch(e){
+    audioStatus.textContent='Video error: '+e.message;
+  }
+}
+
 async function refreshQueue(){try{const d=await api('/api/queue');queueList.innerHTML='';d.jobs.forEach(j=>{const el=document.createElement('div');el.className='glass rounded-lg p-3 text-sm flex justify-between';el.innerHTML=`<div><div>${j.title}</div><div class="text-xs text-slate-500">${j.status}</div></div>${j.status==='video_ready'?`<a href="${API}/api/video/${j.id}" target="_blank" class="btn text-white px-3 py-1 rounded text-xs">Download</a>`:''}`;queueList.appendChild(el);});}catch(e){alert(e.message);}}
 function saveApi(){API=apiInput.value.trim().replace(/\/$/,'');localStorage.setItem('ds_api',API);settingsStatus.textContent='✅ API saved: '+API;refreshHealth();}
 async function saveLimit(){try{const d=await api('/api/settings/limit',{method:'POST',body:JSON.stringify({daily_limit:parseInt(limitInput.value)})});settingsStatus.textContent='✅ Limit: '+d.limit;refreshHealth();}catch(e){settingsStatus.textContent='❌ '+e.message;}}
