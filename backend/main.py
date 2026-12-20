@@ -34,11 +34,26 @@ def audio_extract(req: AudioReq):
     fn = f"{uuid.uuid4().hex[:10]}"
     out = AUDIO / f"{fn}.mp3"
     try:
-        subprocess.run(["yt-dlp", "-x", "--audio-format", "mp3", "--audio-quality", "5", "-o", str(out), req.url], check=True, capture_output=True, timeout=300)
+        cmd = [
+            "yt-dlp",
+            "-x", "--audio-format", "mp3", "--audio-quality", "5",
+            "--no-playlist",
+            "--force-ipv4",
+            "--extractor-args", "youtube:player_client=android_vr,ios,tv",
+            "--user-agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+            "-o", str(out),
+            req.url
+        ]
+        r = subprocess.run(cmd, capture_output=True, text=True, timeout=300)
+        if r.returncode != 0:
+            err = (r.stderr or r.stdout or "yt-dlp failed")[-600:]
+            raise RuntimeError(err)
+
         if not out.exists():
             found = list(AUDIO.glob(f"{fn}*"))
             if not found: raise RuntimeError("No file produced")
             out = found[0]
+
         jid = db.add_job("audio", req.url, req.title)
         db.update_job(jid, audio_path=str(out), status="audio_ready")
         return {"ok": True, "job_id": jid, "audio_path": str(out), "filename": out.name, "title": req.title}
@@ -52,12 +67,38 @@ def make_video(job_id: str, text: str = "DARKSERVER"):
     if db.today_count() >= db.get_limit(): raise HTTPException(429, f"Daily limit reached ({db.get_limit()})")
     audio = job["audio_path"]
     if not audio or not Path(audio).exists(): raise HTTPException(400, "audio missing")
+
     vid_path = VIDEO / f"{job_id}.mp4"
     try:
-        dur = float(subprocess.check_output(["ffprobe","-v","error","-show_entries","format=duration","-of","default=nw=1:nk=1", audio]).strip() or 30)
-        safe_text = text.replace(":", "\\:").replace("'", "")
-        vf = f"drawtext=text='{safe_text}':fontcolor=cyan:fontsize=64:x=(w-text_w)/2:y=(h-text_h)/2,drawtext=text='DARKSERVER':fontcolor=white@0.3:fontsize=28:x=w-text_w-30:y=30"
-        subprocess.run(["ffmpeg","-y","-f","lavfi","-i",f"color=c=0x0a0a1f:s=1280x720:d={dur}","-i",audio,"-vf",vf,"-c:v","libx264","-preset","veryfast","-crf","28","-c:a","aac","-b:a","128k","-shortest",str(vid_path)], check=True, capture_output=True, timeout=600)
+        dur = float(subprocess.check_output([
+            "ffprobe","-v","error","-show_entries","format=duration",
+            "-of","default=nw=1:nk=1", audio
+        ]).strip() or 30)
+
+        safe_text = (text or "DARKSERVER").replace(":", "\\:").replace("'", "")
+        bold = "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"
+        reg  = "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"
+        vf = (
+            f"drawtext=text='{safe_text}':fontcolor=cyan:fontsize=64:"
+            f"x=(w-text_w)/2:y=(h-text_h)/2:fontfile={bold},"
+            f"drawtext=text='DARKSERVER':fontcolor=white@0.3:fontsize=28:"
+            f"x=w-text_w-30:y=30:fontfile={reg}"
+        )
+
+        r = subprocess.run([
+            "ffmpeg","-y",
+            "-f","lavfi","-i",f"color=c=0x0a0a1f:s=1280x720:d={dur}",
+            "-i", audio,
+            "-vf", vf,
+            "-c:v","libx264","-preset","ultrafast","-crf","30",
+            "-threads","2",
+            "-c:a","aac","-b:a","128k","-shortest",
+            str(vid_path)
+        ], capture_output=True, text=True, timeout=600)
+
+        if r.returncode != 0:
+            raise RuntimeError((r.stderr or r.stdout)[-600:])
+
         db.update_job(job_id, video_path=str(vid_path), status="video_ready")
         db.bump_today()
         return {"ok": True, "video_path": str(vid_path), "filename": vid_path.name, "today_count": db.today_count()}
