@@ -1,0 +1,90 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1"/>
+<title>DARKSERVER</title>
+<script src="https://cdn.tailwindcss.com"></script>
+<style>
+body{background:#05030a;color:#e2e8f0;font-family:system-ui,sans-serif}
+.glass{backdrop-filter:blur(20px);background:rgba(255,255,255,0.04);border:1px solid rgba(255,255,255,0.08)}
+.grad{background:linear-gradient(135deg,rgba(139,92,246,0.15),rgba(6,182,212,0.15))}
+.btn{background:linear-gradient(135deg,#8b5cf6,#06b6d4);transition:.2s}
+.btn:hover{opacity:.85}
+.cal-day{border:1px solid rgba(255,255,255,0.08);border-radius:12px;padding:10px;min-height:70px;cursor:pointer}
+.cal-day.has{background:rgba(6,182,212,0.1);border-color:rgba(6,182,212,0.5)}
+input{background:rgba(255,255,255,0.06);border:1px solid rgba(255,255,255,0.1);color:#e2e8f0;border-radius:8px;padding:10px 14px;width:100%}
+.tab{padding:10px 20px;border-radius:8px;cursor:pointer}
+.tab.active{background:rgba(139,92,246,0.2);color:#a78bfa}
+</style>
+</head>
+<body>
+<div class="min-h-screen grad">
+<div class="max-w-6xl mx-auto p-6">
+  <div class="flex items-center justify-between mb-8">
+    <div>
+      <h1 class="text-3xl font-bold bg-gradient-to-r from-violet-400 to-cyan-400 bg-clip-text text-transparent">DARKSERVER</h1>
+      <p class="text-xs text-slate-500 mt-1">Personal AI Video Studio</p>
+    </div>
+    <div class="glass rounded-lg px-4 py-2 text-sm"><span id="todayCount">0</span> / <span id="dailyLimit">2</span> aaj</div>
+  </div>
+  <div class="glass rounded-xl p-2 flex gap-2 mb-6">
+    <div class="tab active" data-tab="calendar">📅 Calendar</div>
+    <div class="tab" data-tab="audio">🎵 Audio</div>
+    <div class="tab" data-tab="queue">📋 Queue</div>
+    <div class="tab" data-tab="settings">⚙️ Settings</div>
+  </div>
+  <div id="tab-calendar" class="tab-panel">
+    <div class="glass rounded-xl p-6 mb-4">
+      <label class="text-sm text-slate-400 block mb-2">Instagram Username</label>
+      <div class="flex gap-3"><input id="igUser" placeholder="username"/><button class="btn text-white px-6 rounded-lg" onclick="loadReels()">Fetch</button></div>
+      <p id="igStatus" class="text-xs mt-2 text-slate-500"></p>
+    </div>
+    <div class="glass rounded-xl p-6"><div id="calendar" class="grid grid-cols-7 gap-2 text-sm"></div><div id="reelList" class="mt-6 space-y-3"></div></div>
+  </div>
+  <div id="tab-audio" class="tab-panel hidden">
+    <div class="glass rounded-xl p-6">
+      <label class="text-sm text-slate-400 block mb-2">YouTube / Instagram URL</label>
+      <input id="audioUrl" placeholder="https://youtube.com/..."/>
+      <input id="audioTitle" class="mt-3" placeholder="Video title"/>
+      <button class="btn text-white px-6 py-3 rounded-lg mt-4 w-full" onclick="extractAudio()">🎵 Extract MP3 & Create Video</button>
+      <p id="audioStatus" class="text-xs mt-2 text-slate-500"></p>
+    </div>
+  </div>
+  <div id="tab-queue" class="tab-panel hidden">
+    <div class="glass rounded-xl p-6"><button class="btn text-white px-4 py-2 rounded-lg text-sm mb-4" onclick="refreshQueue()">↻ Refresh</button><div id="queueList" class="space-y-2"></div></div>
+  </div>
+  <div id="tab-settings" class="tab-panel hidden">
+    <div class="glass rounded-xl p-6 space-y-4">
+      <div>
+        <label class="text-sm text-slate-400 block mb-2">Backend API URL</label>
+        <div class="flex gap-3"><input id="apiInput" placeholder="https://darkserver-api.onrender.com"/><button class="btn text-white px-6 rounded-lg" onclick="saveApi()">Save</button></div>
+      </div>
+      <div>
+        <label class="text-sm text-slate-400 block mb-2">Daily Limit (1–50)</label>
+        <div class="flex gap-3"><input id="limitInput" type="number" min="1" max="50"/><button class="btn text-white px-6 rounded-lg" onclick="saveLimit()">Save</button></div>
+      </div>
+      <p id="settingsStatus" class="text-xs text-slate-500"></p>
+    </div>
+  </div>
+</div>
+</div>
+<script>
+let API = localStorage.getItem('ds_api') || 'https://darkserver-api.onrender.com';
+let reels = [];
+document.getElementById('apiInput').value = API;
+document.querySelectorAll('.tab').forEach(t=>{t.onclick=()=>{document.querySelectorAll('.tab').forEach(x=>x.classList.remove('active'));t.classList.add('active');document.querySelectorAll('.tab-panel').forEach(p=>p.classList.add('hidden'));document.getElementById('tab-'+t.dataset.tab).classList.remove('hidden');}});
+async function api(path,opts={}){const r=await fetch(API+path,{headers:{'Content-Type':'application/json'},...opts});const d=await r.json().catch(()=>({detail:r.statusText}));if(!r.ok)throw new Error(d.detail||'Error');return d;}
+async function refreshHealth(){try{const d=await api('/api/health');todayCount.textContent=d.today;dailyLimit.textContent=d.limit;}catch(e){}}
+async function loadReels(){const u=igUser.value.trim();if(!u)return;igStatus.textContent='Loading... (30-60s)';try{const d=await api('/api/ig/reels',{method:'POST',body:JSON.stringify({username:u})});reels=d.reels;igStatus.textContent=reels.length+' reels mila';renderCalendar();}catch(e){igStatus.textContent='Error: '+e.message;}}
+function renderCalendar(){const c=calendar;c.innerHTML='';const by={};reels.forEach(r=>{const d=r.date.split('T')[0];(by[d]=by[d]||[]).push(r);});Object.keys(by).sort().reverse().forEach(d=>{const el=document.createElement('div');el.className='cal-day has';el.innerHTML=`<div class="text-xs text-cyan-400">${d}</div><div class="text-lg font-bold">${by[d].length}</div>`;el.onclick=()=>showReels(d);c.appendChild(el);});}
+function showReels(d){reelList.innerHTML=`<h3 class="text-sm text-cyan-400 mb-2">${d}</h3>`;reels.filter(r=>r.date.startsWith(d)).forEach(r=>{const el=document.createElement('div');el.className='glass rounded-lg p-4 flex items-center gap-3';el.innerHTML=`<img src="${r.thumbnail}" class="w-16 h-16 object-cover rounded"/><div class="flex-1"><div class="text-sm">${r.caption||'(no caption)'}</div><div class="text-xs text-slate-500">${r.views} views</div></div><button class="btn text-white px-3 py-2 rounded text-xs" onclick="sendToAudio('${r.url}','${(r.caption||'Reel').replace(/'/g,'')}')">→ Audio</button>`;reelList.appendChild(el);});}
+function sendToAudio(u,t){document.querySelector('[data-tab="audio"]').click();audioUrl.value=u;audioTitle.value=t;}
+async function extractAudio(){const u=audioUrl.value.trim(),t=audioTitle.value.trim()||'video';if(!u)return;audioStatus.textContent='Extracting audio... (30-90s)';try{const d=await api('/api/audio/extract',{method:'POST',body:JSON.stringify({url:u,title:t})});audioStatus.textContent='Making video... (60-180s)';const v=await api(`/api/video/make?job_id=${d.job_id}&text=${encodeURIComponent(t)}`,{method:'POST'});audioStatus.innerHTML=`✅ Done! <a href="${API}/api/video/${d.job_id}" target="_blank" class="text-cyan-400 underline">Download MP4</a>`;refreshHealth();}catch(e){audioStatus.textContent='❌ '+e.message;}}
+async function refreshQueue(){try{const d=await api('/api/queue');queueList.innerHTML='';d.jobs.forEach(j=>{const el=document.createElement('div');el.className='glass rounded-lg p-3 text-sm flex justify-between';el.innerHTML=`<div><div>${j.title}</div><div class="text-xs text-slate-500">${j.status}</div></div>${j.status==='video_ready'?`<a href="${API}/api/video/${j.id}" target="_blank" class="btn text-white px-3 py-1 rounded text-xs">Download</a>`:''}`;queueList.appendChild(el);});}catch(e){alert(e.message);}}
+function saveApi(){API=apiInput.value.trim().replace(/\/$/,'');localStorage.setItem('ds_api',API);settingsStatus.textContent='✅ API saved: '+API;refreshHealth();}
+async function saveLimit(){try{const d=await api('/api/settings/limit',{method:'POST',body:JSON.stringify({daily_limit:parseInt(limitInput.value)})});settingsStatus.textContent='✅ Limit: '+d.limit;refreshHealth();}catch(e){settingsStatus.textContent='❌ '+e.message;}}
+refreshHealth();
+</script>
+</body>
+</html>
