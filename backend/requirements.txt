@@ -1,6 +1,6 @@
 fastapi==0.115.0
 uvicorn[standard]==0.30.6
-yt-dlp[default] @ https://github.com/yt-dlp/yt-dlp-nightly-builds/releases/latest/download/yt-dlp_nightly.tar.gz
+yt-dlp[default]
 instaloader==4.10.3
 python-multipart==0.0.9
 requests==2.32.3
