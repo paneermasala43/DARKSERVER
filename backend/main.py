@@ -34,16 +34,17 @@ def audio_extract(req: AudioReq):
     fn = f"{uuid.uuid4().hex[:10]}"
     out = AUDIO / f"{fn}.mp3"
     try:
-        cmd = [
-            "yt-dlp",
-            "-x", "--audio-format", "mp3", "--audio-quality", "5",
-            "--no-playlist",
-            "--force-ipv4",
-            "--extractor-args", "youtube:player_client=android_vr,ios,tv",
-            "--user-agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
-            "-o", str(out),
-            req.url
-        ]
+       cmd = [
+    "yt-dlp",
+    "-x", "--audio-format", "mp3", "--audio-quality", "5",
+    "--no-playlist",
+    "--force-ipv4",
+    "--remote-components", "ejs:github",
+    "--extractor-args", f"youtube:player_client={client}",
+    "--user-agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+    "-o", str(out),
+    req.url
+]
         r = subprocess.run(cmd, capture_output=True, text=True, timeout=300)
         if r.returncode != 0:
             err = (r.stderr or r.stdout or "yt-dlp failed")[-600:]
